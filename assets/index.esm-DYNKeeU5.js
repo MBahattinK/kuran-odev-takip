@@ -1,0 +1,1 @@
+import{f as e,p as t}from"./index.esm-BEuBX4ZH.js";t(`firebase`,`13.4.0`,`app`);export{e as initializeApp};
