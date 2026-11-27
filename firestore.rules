@@ -1,0 +1,39 @@
+rules_version = '2';
+
+// Uygulama şifresiz giriş kullandığı için Firebase Authentication yoktur.
+// Bu yüzden kurallar yalnızca iki koleksiyona ve beklenen alanlara izin verir;
+// linki bilen herkes bu verileri okuyup değiştirebilir.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{userId} {
+      allow read: if true;
+      allow delete: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['id', 'username', 'fullName', 'role', 'createdAt'])
+        && request.resource.data.username is string
+        && request.resource.data.username.size() <= 30
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() <= 80
+        && request.resource.data.role in ['teacher', 'student'];
+    }
+
+    match /assignments/{assignmentId} {
+      allow read: if true;
+      allow delete: if true;
+      allow create, update: if request.resource.data.keys().hasOnly([
+          'id', 'studentId', 'date', 'category', 'title', 'teacherNote',
+          'completed', 'completedAt', 'repeatCount', 'studentNote',
+          'feedbackTag', 'feedbackNote', 'reviewedAt', 'createdAt'])
+        && request.resource.data.category in ['okuma', 'ezber', 'tecvid', 'tekrar']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.studentNote is string
+        && request.resource.data.studentNote.size() <= 600;
+    }
+
+    // Diğer her şey kapalı
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
