@@ -27,6 +27,23 @@ function makeAssignment(id, studentId, date, category, title, extra = {}) {
 }
 export { makeAssignment };
 
+// Öğrencinin günlük kaydı ("Bugün ne yaptım"): her öğrenci × gün için tek belge
+export const journalId = (studentId, date) => `${studentId}_${date}`;
+export function makeJournal(studentId, date, extra = {}) {
+  return {
+    id: journalId(studentId, date),
+    studentId,
+    date,
+    text: '',
+    pages: null,
+    minutes: null,
+    updatedAt: Date.now(),
+    teacherComment: '',
+    commentedAt: null,
+    ...extra,
+  };
+}
+
 // Başlangıç verileri: yalnızca iki eğitmen, öğrenci ve ödev yok.
 // Öğrencileri eğitmenler kendi panellerinden ekler.
 function buildSeed() {
@@ -37,6 +54,7 @@ function buildSeed() {
       { id: 'u_frkyvz', username: 'frkyvz', fullName: 'frkyvz', role: 'teacher', createdAt: now },
     ],
     assignments: [],
+    journals: [],
   };
 }
 
@@ -55,6 +73,7 @@ function createLocalStore() {
     state = buildSeed();
     localStorage.setItem(LS_KEY, JSON.stringify(state));
   }
+  state.journals ||= [];
   const listeners = new Set();
   const set = (next) => {
     state = next;
@@ -84,6 +103,7 @@ function createLocalStore() {
       set({
         users: state.users.filter((u) => u.id !== id),
         assignments: state.assignments.filter((a) => a.studentId !== id),
+        journals: state.journals.filter((j) => j.studentId !== id),
       });
     },
     async saveAssignments(list) {
@@ -94,6 +114,14 @@ function createLocalStore() {
     },
     async deleteAssignment(id) {
       set({ ...state, assignments: state.assignments.filter((a) => a.id !== id) });
+    },
+    // Günlüğü oluşturur veya yalnızca verilen alanları günceller
+    async saveJournal(id, data) {
+      const exists = state.journals.some((j) => j.id === id);
+      set({
+        ...state,
+        journals: exists ? state.journals.map((j) => (j.id === id ? { ...j, ...data } : j)) : [...state.journals, data],
+      });
     },
     async resetDemo() {
       set(buildSeed());
@@ -109,6 +137,7 @@ async function createCloudStore() {
   const db = fs.getFirestore(app);
   const usersCol = fs.collection(db, 'users');
   const asgCol = fs.collection(db, 'assignments');
+  const jrnCol = fs.collection(db, 'journals');
 
   // Veritabanı boşsa iki eğitmeni oluştur (sabit kimlikler sayesinde tekrar çalışsa da çoğaltmaz)
   const snap = await fs.getDocs(usersCol);
@@ -133,7 +162,8 @@ async function createCloudStore() {
     subscribe(cb, onError) {
       let users = null;
       let assignments = null;
-      const emit = () => users && assignments && cb({ users, assignments });
+      let journals = null;
+      const emit = () => users && assignments && journals && cb({ users, assignments, journals });
       const u1 = fs.onSnapshot(usersCol, (s) => {
         users = s.docs.map((d) => ({ ...d.data(), id: d.id }));
         emit();
@@ -142,21 +172,29 @@ async function createCloudStore() {
         assignments = s.docs.map((d) => ({ ...d.data(), id: d.id }));
         emit();
       }, onError);
+      const u3 = fs.onSnapshot(jrnCol, (s) => {
+        journals = s.docs.map((d) => ({ ...d.data(), id: d.id }));
+        emit();
+      }, onError);
       return () => {
         u1();
         u2();
+        u3();
       };
     },
     saveUser: (u) => fs.setDoc(fs.doc(usersCol, u.id), u),
     async deleteUser(id) {
       const q = await fs.getDocs(fs.query(asgCol, fs.where('studentId', '==', id)));
-      const ops = q.docs.map((d) => (b) => b.delete(d.ref));
+      const qj = await fs.getDocs(fs.query(jrnCol, fs.where('studentId', '==', id)));
+      const ops = [...q.docs, ...qj.docs].map((d) => (b) => b.delete(d.ref));
       ops.push((b) => b.delete(fs.doc(usersCol, id)));
       await commitInChunks(ops);
     },
     saveAssignments: (list) => commitInChunks(list.map((a) => (b) => b.set(fs.doc(asgCol, a.id), a))),
     updateAssignment: (id, patch) => fs.updateDoc(fs.doc(asgCol, id), patch),
     deleteAssignment: (id) => fs.deleteDoc(fs.doc(asgCol, id)),
+    // Günlüğü oluşturur veya yalnızca verilen alanları günceller (merge)
+    saveJournal: (id, data) => fs.setDoc(fs.doc(jrnCol, id), data, { merge: true }),
     resetDemo: null,
   };
 }

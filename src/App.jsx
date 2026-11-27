@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award, BookOpen, Brain, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Circle, CircleAlert,
   CircleCheck, ClipboardList, Cloud, Flame, HardDrive, Hourglass, Inbox, Info, LayoutDashboard, LoaderCircle,
-  LogOut, MessageSquare, Minus, Pencil, Plus, RefreshCw, Repeat, RotateCcw, ScrollText, Send, Star, ThumbsUp,
-  Trash2, TrendingUp, UserPlus, Users, X,
+  LogOut, MessageSquare, Minus, NotebookPen, Pencil, Plus, RefreshCw, Repeat, RotateCcw, ScrollText, Send, Star, ThumbsUp,
+  Timer, Trash2, TrendingUp, UserPlus, Users, X,
 } from 'lucide-react';
-import { createStore, isCloud, makeAssignment } from './db';
+import { createStore, isCloud, journalId, makeAssignment, makeJournal } from './db';
 import {
   addDays, byName, diffDays, formatLong, formatShort, initials, isValidUsername, normalizeUsername,
   relativeDayLabel, startOfWeek, statusOf, studentStats, todayStr, uid, weekdayShort,
@@ -93,6 +93,7 @@ export default function App() {
       saveAssignments: run(store.saveAssignments),
       updateAssignment: (id, patch, msg) => run(store.updateAssignment, msg)(id, patch),
       deleteAssignment: run(store.deleteAssignment, 'Ödev silindi'),
+      saveJournal: (id, d, msg) => run(store.saveJournal, msg)(id, d),
       resetDemo: store.resetDemo ? run(store.resetDemo, 'Veriler sıfırlandı') : null,
       notify,
     };
@@ -444,8 +445,80 @@ function LoginScreen({ users, onLogin }) {
           <p className="text-xs text-muted text-center mt-3">Şifre gerekmez · Büyük/küçük harf fark etmez</p>
         </form>
 
+        <HowToUse />
       </div>
     </div>
+  );
+}
+
+// Giriş sayfasındaki kullanım rehberi: öğrenci ve eğitmen için ayrı anlatım
+const HOW_TO = {
+  ogrenci: {
+    label: 'Öğrenci',
+    icon: BookOpen,
+    intro: 'Hocanın verdiği kullanıcı adıyla gir. Şifre yok; büyük/küçük harf ve Türkçe karakter fark etmez (Ayşe = ayse).',
+    steps: [
+      { icon: ClipboardList, title: 'Ödevlerini gör', text: '“Ödevlerim” sekmesinde o günün ödevleri listelenir. Oklarla önceki veya sonraki günlere geçebilirsin.' },
+      { icon: CircleCheck, title: 'Tamamladım de', text: 'Ödevi bitirince soldaki kutucuğa dokun. İstersen kaç kez tekrar ettiğini ve zorlandığın yerleri hocana yaz.' },
+      { icon: NotebookPen, title: '“Bugün ne yaptım?” yaz', text: 'Her gün kendi çalışmanı kısaca yaz; okuduğun sayfa sayısını ve kaç dakika çalıştığını ekle. Hocan okuyup yorum bırakır.' },
+      { icon: MessageSquare, title: 'Hocanın değerlendirmesini oku', text: '“Mükemmel”, “Güzel” veya “Tekrar Gerekli” görürsün. “Tekrar Gerekli” gelirse tekrar çalışıp yeniden gönder.' },
+      { icon: Flame, title: 'İlerlemeni takip et', text: '“İlerleme” sekmesinde başarı yüzdeni, kaç gün üst üste ödev yaptığını (seri) ve günlüğünü görürsün.' },
+    ],
+  },
+  egitmen: {
+    label: 'Eğitmen',
+    icon: Award,
+    intro: 'Eğitmen kullanıcı adınızla girin. Her eğitmen yalnızca kendi eklediği öğrencileri görür ve yönetir.',
+    steps: [
+      { icon: UserPlus, title: 'Öğrenci ekleyin', text: '“Öğrenciler” sekmesinden Ad Soyad ve kullanıcı adı girin. Öğrenci bu kullanıcı adıyla giriş yapar; kullanıcı adları herkes için benzersizdir.' },
+      { icon: CalendarPlus, title: 'Ödev atayın', text: '“Ödev Ata” sekmesinde bir, birkaç veya tüm öğrencilerinizi seçin; kategori, tarih (veya tarih aralığı) ve isterseniz bir not ekleyin.' },
+      { icon: LayoutDashboard, title: 'Özet’i kontrol edin', text: 'Tamamlanan ödevler ve yeni “Bugün ne yaptım?” kayıtları burada toplanır. Ödevlere etiket ve not verin, günlüklere yorum yazın.' },
+      { icon: CalendarDays, title: 'Çizelgeden takip edin', text: 'Öğrenci × gün tablosunda her hücre o günün durumunu gösterir. Hücreye dokunarak ödevleri ve günlüğü inceleyin.' },
+    ],
+  },
+};
+
+function HowToUse() {
+  const [role, setRole] = useState('ogrenci');
+  const guide = HOW_TO[role];
+  return (
+    <section className="mx-auto max-w-sm mt-6 mb-10 bg-white/80 rounded-3xl border border-line p-5">
+      <h2 className="font-extrabold text-brand flex items-center gap-2">
+        <Info className="w-5 h-5 text-gold-dark" /> Nasıl kullanılır?
+      </h2>
+      <div className="grid grid-cols-2 gap-1 mt-3 p-1 rounded-2xl bg-stone-100" role="tablist">
+        {Object.entries(HOW_TO).map(([k, g]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={role === k}
+            onClick={() => setRole(k)}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-bold transition ${
+              role === k ? 'bg-white text-brand shadow-sm' : 'text-muted'
+            }`}
+          >
+            <g.icon className="w-4 h-4" /> {g.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-sm text-muted mt-3">{guide.intro}</p>
+      <ol className="mt-4 space-y-3">
+        {guide.steps.map((s, i) => (
+          <li key={s.title} className="flex gap-3">
+            <span className="w-8 h-8 shrink-0 rounded-xl bg-brand-soft text-brand grid place-items-center">
+              <s.icon className="w-4 h-4" />
+            </span>
+            <div>
+              <p className="font-bold text-sm">
+                {i + 1}. {s.title}
+              </p>
+              <p className="text-sm text-muted">{s.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -453,6 +526,7 @@ function LoginScreen({ users, onLogin }) {
 function StudentPanel({ user, data, api, today, onLogout }) {
   const [tab, setTab] = useState('bugun');
   const mine = useMemo(() => data.assignments.filter((a) => a.studentId === user.id), [data.assignments, user.id]);
+  const myJournals = useMemo(() => (data.journals || []).filter((j) => j.studentId === user.id), [data.journals, user.id]);
   const stats = useMemo(() => studentStats(mine, today), [mine, today]);
   const tabs = [
     { id: 'bugun', label: 'Ödevlerim', icon: ClipboardList },
@@ -461,15 +535,15 @@ function StudentPanel({ user, data, api, today, onLogout }) {
   return (
     <Shell user={user} tabs={tabs} tab={tab} setTab={setTab} onLogout={onLogout}>
       {tab === 'bugun' ? (
-        <StudentToday user={user} mine={mine} stats={stats} api={api} today={today} />
+        <StudentToday user={user} mine={mine} journals={myJournals} stats={stats} api={api} today={today} />
       ) : (
-        <StudentProgress mine={mine} stats={stats} today={today} />
+        <StudentProgress mine={mine} journals={myJournals} stats={stats} today={today} />
       )}
     </Shell>
   );
 }
 
-function StudentToday({ user, mine, stats, api, today }) {
+function StudentToday({ user, mine, journals, stats, api, today }) {
   const [date, setDate] = useState(today);
   const list = mine.filter((a) => a.date === date).sort((a, b) => a.createdAt - b.createdAt);
   const done = list.filter((a) => a.completed).length;
@@ -529,6 +603,15 @@ function StudentToday({ user, mine, stats, api, today }) {
           list.map((a) => <TaskCard key={a.id} a={a} today={today} api={api} />)
         )}
       </div>
+
+      <JournalCard
+        key={date}
+        studentId={user.id}
+        date={date}
+        today={today}
+        journal={journals.find((j) => j.date === date)}
+        api={api}
+      />
 
       {overdue.length > 0 && (
         <div>
@@ -672,7 +755,108 @@ function TaskCard({ a, today, api, showDate }) {
   );
 }
 
-function StudentProgress({ mine, stats, today }) {
+const toCount = (v, max) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Math.min(max, Math.max(0, Math.round(Number(v)))));
+
+// Öğrencinin "Bugün ne yaptım?" günlüğü
+function JournalCard({ studentId, date, today, journal, api }) {
+  const [text, setText] = useState(journal?.text || '');
+  const [pages, setPages] = useState(journal?.pages ?? '');
+  const [minutes, setMinutes] = useState(journal?.minutes ?? '');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setText(journal?.text || '');
+    setPages(journal?.pages ?? '');
+    setMinutes(journal?.minutes ?? '');
+  }, [journal?.text, journal?.pages, journal?.minutes]);
+
+  const future = date > today;
+  const values = { text: text.trim(), pages: toCount(pages, 1000), minutes: toCount(minutes, 1440) };
+  const dirty =
+    values.text !== (journal?.text || '') || values.pages !== (journal?.pages ?? null) || values.minutes !== (journal?.minutes ?? null);
+  const empty = !values.text && values.pages == null && values.minutes == null;
+
+  const save = async () => {
+    setBusy(true);
+    const patch = { ...values, updatedAt: Date.now() };
+    await api.saveJournal(journalId(studentId, date), journal ? patch : makeJournal(studentId, date, patch), 'Günlüğün kaydedildi');
+    setBusy(false);
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-line overflow-hidden">
+      <div className="flex items-center gap-3 px-4 pt-4">
+        <span className="w-10 h-10 rounded-xl bg-gold-soft text-gold-dark grid place-items-center">
+          <NotebookPen className="w-5 h-5" />
+        </span>
+        <div className="flex-1 min-w-0">
+          <h2 className="font-extrabold text-brand">{date === today ? 'Bugün ne yaptım?' : 'O gün ne yaptım?'}</h2>
+          <p className="text-xs text-muted">Kendi çalışmanı yaz, hocan okuyup yorum bırakabilir.</p>
+        </div>
+        {journal?.text && <CircleCheck className="w-5 h-5 text-brand shrink-0" />}
+      </div>
+      {future ? (
+        <p className="p-4 text-sm text-muted">Gelecek günler için kayıt girilemez.</p>
+      ) : (
+        <div className="p-4 space-y-3">
+          <textarea
+            className={`${inputCls} min-h-24`}
+            value={text}
+            maxLength={2000}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Örn: Sabah namazından sonra Mülk Suresini 3 kez okudum, yeni 5 ayet ezberledim."
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Okunan sayfa">
+              <input type="number" inputMode="numeric" min="0" max="1000" className={inputCls} value={pages} onChange={(e) => setPages(e.target.value)} placeholder="0" />
+            </Field>
+            <Field label="Çalışma (dakika)">
+              <input type="number" inputMode="numeric" min="0" max="1440" className={inputCls} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="0" />
+            </Field>
+          </div>
+          <button onClick={save} disabled={busy || !dirty || (empty && !journal)} className={`${btnPrimary} w-full`}>
+            {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+            {journal ? 'Güncelle' : 'Kaydet'}
+          </button>
+        </div>
+      )}
+      {journal?.teacherComment && (
+        <div className="mx-4 mb-4 rounded-xl p-3 text-sm bg-brand-soft text-brand">
+          <p className="font-bold flex items-center gap-1.5">
+            <MessageSquare className="w-4 h-4" /> Hocanın yorumu
+          </p>
+          <p className="mt-1">{journal.teacherComment}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function JournalMeta({ journal }) {
+  if (journal.pages == null && journal.minutes == null) return null;
+  return (
+    <div className="flex flex-wrap gap-2 text-xs font-bold">
+      {journal.pages != null && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft text-brand px-2.5 py-1">
+          <BookOpen className="w-3.5 h-3.5" /> {journal.pages} sayfa
+        </span>
+      )}
+      {journal.minutes != null && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-gold-soft text-gold-dark px-2.5 py-1">
+          <Timer className="w-3.5 h-3.5" /> {journal.minutes} dk
+        </span>
+      )}
+    </div>
+  );
+}
+
+const hasJournalContent = (j) => !!(j.text || j.pages != null || j.minutes != null);
+
+function StudentProgress({ mine, journals, stats, today }) {
+  const recentJournals = journals.filter(hasJournalContent).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 14);
+  const lastWeek = journals.filter((j) => j.date > addDays(today, -7) && j.date <= today);
+  const weekPages = lastWeek.reduce((s, j) => s + (j.pages || 0), 0);
+  const weekMinutes = lastWeek.reduce((s, j) => s + (j.minutes || 0), 0);
   const days = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
   const history = mine
     .filter((a) => a.date <= today)
@@ -743,6 +927,32 @@ function StudentProgress({ mine, stats, today }) {
       </div>
 
       <div>
+        <SectionTitle right={<span className="text-xs text-muted font-semibold">Son 7 gün: {weekPages} sayfa · {weekMinutes} dk</span>}>
+          Günlüğüm
+        </SectionTitle>
+        {recentJournals.length === 0 ? (
+          <EmptyState icon={NotebookPen} title="Henüz günlük kaydın yok" text="“Ödevlerim” sekmesindeki “Bugün ne yaptım?” kısmını doldurabilirsin." />
+        ) : (
+          <div className="space-y-2">
+            {recentJournals.map((j) => (
+              <div key={j.id} className="bg-white rounded-2xl border border-line p-3.5 space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                  {relativeDayLabel(j.date, today)} · {formatShort(j.date)}
+                </p>
+                {j.text && <p className="text-sm whitespace-pre-line">{j.text}</p>}
+                <JournalMeta journal={j} />
+                {j.teacherComment && (
+                  <p className="text-sm bg-brand-soft text-brand rounded-xl px-3 py-2">
+                    <b>Hocan:</b> {j.teacherComment}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
         <SectionTitle>Geçmiş ödevler</SectionTitle>
         {grouped.length === 0 ? (
           <EmptyState title="Henüz geçmiş ödev yok" />
@@ -796,6 +1006,14 @@ function TeacherPanel({ user, data, api, today, onLogout }) {
   const waiting = assignments
     .filter((a) => a.completed && !a.feedbackTag)
     .sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
+  const journals = useMemo(
+    () => (data.journals || []).filter((j) => studentMap[j.studentId] && hasJournalContent(j)),
+    [data.journals, studentMap],
+  );
+  // Yorumlanmamış ya da yorumdan sonra güncellenmiş günlükler
+  const newJournals = journals
+    .filter((j) => !j.commentedAt || j.updatedAt > j.commentedAt)
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
 
   const goAssign = (p) => {
     setPrefill({ ...p, key: Date.now() });
@@ -804,7 +1022,7 @@ function TeacherPanel({ user, data, api, today, onLogout }) {
   };
 
   const tabs = [
-    { id: 'ozet', label: 'Özet', icon: LayoutDashboard, badge: waiting.length },
+    { id: 'ozet', label: 'Özet', icon: LayoutDashboard, badge: waiting.length + newJournals.length },
     { id: 'cizelge', label: 'Çizelge', icon: CalendarDays },
     { id: 'ata', label: 'Ödev Ata', icon: CalendarPlus },
     { id: 'ogrenciler', label: 'Öğrenciler', icon: Users },
@@ -821,9 +1039,9 @@ function TeacherPanel({ user, data, api, today, onLogout }) {
         </div>
       )}
       {tab === 'ozet' && (
-        <TeacherOverview students={students} studentMap={studentMap} assignments={assignments} waiting={waiting} api={api} today={today} onAssign={goAssign} onOpenCell={setCell} />
+        <TeacherOverview students={students} studentMap={studentMap} assignments={assignments} waiting={waiting} newJournals={newJournals} api={api} today={today} onAssign={goAssign} onOpenCell={setCell} />
       )}
-      {tab === 'cizelge' && <WeekGrid students={students} assignments={assignments} today={today} onOpenCell={setCell} />}
+      {tab === 'cizelge' && <WeekGrid students={students} assignments={assignments} journals={journals} today={today} onOpenCell={setCell} />}
       {tab === 'ata' && (
         <AssignForm key={prefill?.key || 'default'} students={students} today={today} prefill={prefill} api={api} onDone={() => setPrefill(null)} />
       )}
@@ -834,6 +1052,7 @@ function TeacherPanel({ user, data, api, today, onLogout }) {
           student={studentMap[cell.studentId]}
           date={cell.date}
           items={assignments.filter((a) => a.studentId === cell.studentId && a.date === cell.date)}
+          journal={journals.find((j) => j.studentId === cell.studentId && j.date === cell.date)}
           today={today}
           api={api}
           onClose={() => setCell(null)}
@@ -844,7 +1063,47 @@ function TeacherPanel({ user, data, api, today, onLogout }) {
   );
 }
 
-function TeacherOverview({ students, studentMap, assignments, waiting, api, today, onAssign, onOpenCell }) {
+// Eğitmen: öğrencinin günlüğünü okur ve yorum bırakır
+function JournalReview({ journal, api }) {
+  const [comment, setComment] = useState(journal.teacherComment || '');
+  useEffect(() => setComment(journal.teacherComment || ''), [journal.teacherComment]);
+  const fresh = !journal.commentedAt || journal.updatedAt > journal.commentedAt;
+  const dirty = comment.trim() !== (journal.teacherComment || '');
+
+  const save = () =>
+    api.saveJournal(journal.id, { teacherComment: comment.trim(), commentedAt: Date.now() }, 'Yorum kaydedildi');
+
+  return (
+    <div className="space-y-3">
+      {journal.text ? (
+        <p className="text-sm whitespace-pre-line bg-stone-50 border border-line rounded-xl p-3">{journal.text}</p>
+      ) : null}
+      <JournalMeta journal={journal} />
+      {journal.teacherComment && journal.updatedAt > journal.commentedAt && (
+        <p className="text-xs font-bold text-gold-dark">Öğrenci yorumunuzdan sonra kaydını güncelledi.</p>
+      )}
+      <div className="flex gap-2">
+        <input
+          className={inputCls}
+          value={comment}
+          maxLength={600}
+          onChange={(e) => setComment(e.target.value)}
+          placeholder="Kısa yorumunuz (örn: Maşallah, devam!)"
+        />
+        <button
+          onClick={save}
+          disabled={!dirty && !(fresh && comment.trim())}
+          className={`${btnPrimary} px-3.5 shrink-0`}
+          aria-label="Yorumu kaydet"
+        >
+          <Send className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TeacherOverview({ students, studentMap, assignments, waiting, newJournals, api, today, onAssign, onOpenCell }) {
   const todays = assignments.filter((a) => a.date === today);
   const todayDone = todays.filter((a) => a.completed).length;
 
@@ -879,6 +1138,29 @@ function TeacherOverview({ students, studentMap, assignments, waiting, api, toda
                   <CategoryBadge category={a.category} compact />
                 </div>
                 <AssignmentReview a={a} api={api} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <SectionTitle>Yeni günlük kayıtları</SectionTitle>
+        {newJournals.length === 0 ? (
+          <EmptyState icon={NotebookPen} title="Yorum bekleyen günlük yok" text="Öğrenciler “Bugün ne yaptım?” kısmını doldurdukça burada görünür." />
+        ) : (
+          <div className="grid md:grid-cols-2 gap-3">
+            {newJournals.map((j) => (
+              <div key={j.id} className="bg-white rounded-2xl border border-line p-4">
+                <div className="flex items-center gap-3 mb-3">
+                  <Avatar name={studentMap[j.studentId].fullName} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm truncate">{studentMap[j.studentId].fullName}</p>
+                    <p className="text-xs text-muted">{relativeDayLabel(j.date, today)} · {formatShort(j.date)}</p>
+                  </div>
+                  <NotebookPen className="w-5 h-5 text-gold-dark" />
+                </div>
+                <JournalReview journal={j} api={api} />
               </div>
             ))}
           </div>
@@ -967,7 +1249,8 @@ function AssignmentReview({ a, api }) {
   );
 }
 
-function WeekGrid({ students, assignments, today, onOpenCell }) {
+function WeekGrid({ students, assignments, journals, today, onOpenCell }) {
+  const journalSet = useMemo(() => new Set(journals.map((j) => `${j.studentId}|${j.date}`)), [journals]);
   const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const index = useMemo(() => {
@@ -1040,6 +1323,7 @@ function WeekGrid({ students, assignments, today, onOpenCell }) {
                   </td>
                   {days.map((d) => {
                     const v = cellView(index[`${s.id}|${d}`], d);
+                    const hasJournal = journalSet.has(`${s.id}|${d}`);
                     return (
                       <td key={d} className="p-1 border-b border-line text-center">
                         <button
@@ -1049,6 +1333,9 @@ function WeekGrid({ students, assignments, today, onOpenCell }) {
                         >
                           {v.text}
                           {v.waiting && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 ring-2 ring-white" />}
+                          {hasJournal && (
+                            <NotebookPen className="absolute bottom-0.5 left-0.5 w-3 h-3 text-gold-dark bg-white rounded-sm p-[1px]" aria-label="Günlük var" />
+                          )}
                         </button>
                       </td>
                     );
@@ -1069,17 +1356,28 @@ function WeekGrid({ students, assignments, today, onOpenCell }) {
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-red-500" /> İnceleme bekliyor
         </span>
+        <span className="inline-flex items-center gap-1.5">
+          <NotebookPen className="w-3.5 h-3.5 text-gold-dark" /> Günlük yazılmış
+        </span>
       </div>
-      <p className="text-xs text-muted">Hücreye dokunarak o günün ödevlerini inceleyebilir, onaylayabilir veya yeni ödev ekleyebilirsiniz.</p>
+      <p className="text-xs text-muted">Hücreye dokunarak o günün ödevlerini ve günlüğünü inceleyebilir, onaylayabilir veya yeni ödev ekleyebilirsiniz.</p>
     </div>
   );
 }
 
-function CellModal({ student, date, items, today, api, onClose, onAssign }) {
+function CellModal({ student, date, items, journal, today, api, onClose, onAssign }) {
   const sorted = [...items].sort((a, b) => a.createdAt - b.createdAt);
   return (
     <Modal title={student.fullName} subtitle={`${relativeDayLabel(date, today)} · ${formatLong(date)}`} onClose={onClose}>
       <div className="space-y-3">
+        {journal && (
+          <div className="bg-white rounded-2xl border border-gold/40 p-4">
+            <p className="font-bold text-sm text-gold-dark flex items-center gap-1.5 mb-2">
+              <NotebookPen className="w-4 h-4" /> Öğrencinin günlüğü: “Bugün ne yaptım?”
+            </p>
+            <JournalReview journal={journal} api={api} />
+          </div>
+        )}
         {sorted.length === 0 && <EmptyState icon={CalendarDays} title="Bu gün için ödev yok" />}
         {sorted.map((a) => (
           <div key={a.id} className="bg-white rounded-2xl border border-line p-4">

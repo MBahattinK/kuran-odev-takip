@@ -31,6 +31,22 @@ service cloud.firestore {
         && request.resource.data.studentNote.size() <= 600;
     }
 
+    // Öğrencinin günlük kaydı ("Bugün ne yaptım") ve eğitmen yorumu
+    match /journals/{journalId} {
+      allow read: if true;
+      allow delete: if true;
+      allow create, update: if request.resource.data.keys().hasOnly([
+          'id', 'studentId', 'date', 'text', 'pages', 'minutes',
+          'updatedAt', 'teacherComment', 'commentedAt'])
+        && journalId == request.resource.data.studentId + '_' + request.resource.data.date
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.teacherComment is string
+        && request.resource.data.teacherComment.size() <= 600
+        && (request.resource.data.pages == null || (request.resource.data.pages is int && request.resource.data.pages >= 0 && request.resource.data.pages <= 1000))
+        && (request.resource.data.minutes == null || (request.resource.data.minutes is int && request.resource.data.minutes >= 0 && request.resource.data.minutes <= 1440));
+    }
+
     // Diğer her şey kapalı
     match /{document=**} {
       allow read, write: if false;
