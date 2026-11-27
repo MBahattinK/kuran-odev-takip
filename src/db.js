@@ -1,11 +1,10 @@
 // Veri katmanı: Firebase ayarı varsa Firestore (çok cihazlı, gerçek zamanlı),
 // yoksa tarayıcının localStorage'ı kullanılır. Arayüz iki durumda da aynıdır.
 import { firebaseConfig } from './firebaseConfig';
-import { todayStr, addDays } from './utils';
 
 export const isCloud = Boolean(firebaseConfig?.apiKey && firebaseConfig?.projectId);
 
-const LS_KEY = 'kuran-odev-takip:data:v1';
+const LS_KEY = 'kuran-odev-takip:data:v2';
 
 function makeAssignment(id, studentId, date, category, title, extra = {}) {
   return {
@@ -28,39 +27,17 @@ function makeAssignment(id, studentId, date, category, title, extra = {}) {
 }
 export { makeAssignment };
 
-// Örnek veriler: 1 eğitmen + 3 öğrenci ve son günlere ait ödevler
+// Başlangıç verileri: yalnızca iki eğitmen, öğrenci ve ödev yok.
+// Öğrencileri eğitmenler kendi panellerinden ekler.
 function buildSeed() {
-  const t = todayStr();
-  const d = (n) => addDays(t, n);
   const now = Date.now();
-  const users = [
-    { id: 'u_egitmen', username: 'egitmen', fullName: 'Eğitmen Hoca', role: 'teacher', createdAt: now },
-    { id: 'u_ahmet', username: 'ahmet', fullName: 'Ahmet Yılmaz', role: 'student', createdAt: now },
-    { id: 'u_ayse', username: 'ayse', fullName: 'Ayşe Demir', role: 'student', createdAt: now },
-    { id: 'u_yusuf', username: 'yusuf', fullName: 'Yusuf Kaya', role: 'student', createdAt: now },
-  ];
-  const done = (extra = {}) => ({ completed: true, completedAt: now, ...extra });
-  const A = makeAssignment;
-  const assignments = [
-    // Ahmet – 4 günlük seri
-    A('seed_a1', 'u_ahmet', d(-3), 'okuma', 'Elif-Ba 11. sayfa okuma', done({ repeatCount: 3, feedbackTag: 'mukemmel', feedbackNote: 'Harflerin mahreçleri çok güzel.', reviewedAt: now })),
-    A('seed_a2', 'u_ahmet', d(-2), 'okuma', 'Elif-Ba 12. sayfa okuma', done({ repeatCount: 4, feedbackTag: 'guzel', reviewedAt: now })),
-    A('seed_a3', 'u_ahmet', d(-1), 'okuma', 'Elif-Ba 13. sayfa okuma', done({ repeatCount: 3, studentNote: 'Peltek se harfinde zorlandım.' })),
-    A('seed_a4', 'u_ahmet', d(-1), 'ezber', 'Kevser Suresi ezber', done({ repeatCount: 10 })),
-    A('seed_a5', 'u_ahmet', t, 'okuma', 'Elif-Ba 14. sayfa okuma', { teacherNote: 'Med harflerini uzatmayı unutma.' }),
-    A('seed_a6', 'u_ahmet', t, 'ezber', 'Mülk Suresi 1-10. ayetler ezber'),
-    // Ayşe
-    A('seed_b1', 'u_ayse', d(-2), 'ezber', 'Nebe Suresi 1-15. ayetler ezber', done({ repeatCount: 7, feedbackTag: 'tekrar', feedbackNote: '12. ayette kelime atlıyorsun, bir daha bakalım.', reviewedAt: now })),
-    A('seed_b2', 'u_ayse', d(-1), 'tecvid', 'İhfa kuralı – Amme cüzünden 5 örnek bul', done({ studentNote: 'Nebe Suresinde 3 tane buldum.' })),
-    A('seed_b3', 'u_ayse', t, 'okuma', '30. Cüz, 582-583. sayfalar'),
-    A('seed_b4', 'u_ayse', t, 'tekrar', 'Nebe Suresi 1-15 tekrar', { teacherNote: 'Sabah namazından sonra 3 kez.' }),
-    // Yusuf
-    A('seed_c1', 'u_yusuf', d(-2), 'tekrar', 'Fatiha ve Fil Suresi tekrarı', done({ repeatCount: 5, feedbackTag: 'mukemmel', reviewedAt: now })),
-    A('seed_c2', 'u_yusuf', d(-1), 'ezber', 'Kureyş Suresi ezber'),
-    A('seed_c3', 'u_yusuf', t, 'tecvid', 'İdgam-ı Bilâ Ğunne kuralını oku ve dinle'),
-    A('seed_c4', 'u_yusuf', d(1), 'ezber', 'Maun Suresi ezber'),
-  ];
-  return { users, assignments };
+  return {
+    users: [
+      { id: 'u_mbhtk', username: 'mbhtk', fullName: 'mbhtk', role: 'teacher', createdAt: now },
+      { id: 'u_frkyvz', username: 'frkyvz', fullName: 'frkyvz', role: 'teacher', createdAt: now },
+    ],
+    assignments: [],
+  };
 }
 
 // ------------------------- localStorage -------------------------
@@ -133,7 +110,7 @@ async function createCloudStore() {
   const usersCol = fs.collection(db, 'users');
   const asgCol = fs.collection(db, 'assignments');
 
-  // Veritabanı boşsa örnek verileri yükle (sabit kimlikler sayesinde tekrar çalışsa da çoğaltmaz)
+  // Veritabanı boşsa iki eğitmeni oluştur (sabit kimlikler sayesinde tekrar çalışsa da çoğaltmaz)
   const snap = await fs.getDocs(usersCol);
   if (snap.empty) {
     const seed = buildSeed();

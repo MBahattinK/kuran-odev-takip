@@ -93,7 +93,7 @@ export default function App() {
       saveAssignments: run(store.saveAssignments),
       updateAssignment: (id, patch, msg) => run(store.updateAssignment, msg)(id, patch),
       deleteAssignment: run(store.deleteAssignment, 'Ödev silindi'),
-      resetDemo: store.resetDemo ? run(store.resetDemo, 'Örnek veriler yeniden yüklendi') : null,
+      resetDemo: store.resetDemo ? run(store.resetDemo, 'Veriler sıfırlandı') : null,
       notify,
     };
   }, [store, notify]);
@@ -399,8 +399,6 @@ function LoginScreen({ users, onLogin }) {
     onLogin(u);
   };
 
-  const sorted = [...users].sort((a, b) => (a.role === b.role ? byName(a, b) : a.role === 'teacher' ? -1 : 1));
-
   return (
     <div className="min-h-screen pattern-bg flex flex-col">
       <div className="bg-brand text-white rounded-b-[2.5rem] px-6 pt-12 pb-16 text-center shadow-lg">
@@ -446,27 +444,6 @@ function LoginScreen({ users, onLogin }) {
           <p className="text-xs text-muted text-center mt-3">Şifre gerekmez · Büyük/küçük harf fark etmez</p>
         </form>
 
-        {sorted.length > 0 && (
-          <div className="mx-auto max-w-sm mt-6 mb-10">
-            <p className="text-xs font-bold uppercase tracking-wider text-muted text-center mb-3">Hızlı giriş</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {sorted.map((u) => (
-                <button
-                  key={u.id}
-                  onClick={() => onLogin(u)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-bold active:scale-95 transition ${
-                    u.role === 'teacher'
-                      ? 'bg-gold-soft border-gold/40 text-gold-dark hover:bg-gold/25'
-                      : 'bg-white border-line text-brand hover:bg-brand-soft'
-                  }`}
-                >
-                  {u.role === 'teacher' ? <Award className="w-4 h-4" /> : <Circle className="w-2 h-2 fill-current" />}
-                  {u.username}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -809,7 +786,11 @@ function TeacherPanel({ user, data, api, today, onLogout }) {
   const [prefill, setPrefill] = useState(null);
   const [cell, setCell] = useState(null); // { studentId, date }
 
-  const students = useMemo(() => data.users.filter((u) => u.role === 'student').sort(byName), [data.users]);
+  // Her eğitmen yalnızca kendi eklediği öğrencileri görür
+  const students = useMemo(
+    () => data.users.filter((u) => u.role === 'student' && u.teacherId === user.id).sort(byName),
+    [data.users, user.id],
+  );
   const studentMap = useMemo(() => Object.fromEntries(students.map((s) => [s.id, s])), [students]);
   const assignments = useMemo(() => data.assignments.filter((a) => studentMap[a.studentId]), [data.assignments, studentMap]);
   const waiting = assignments
@@ -846,7 +827,7 @@ function TeacherPanel({ user, data, api, today, onLogout }) {
       {tab === 'ata' && (
         <AssignForm key={prefill?.key || 'default'} students={students} today={today} prefill={prefill} api={api} onDone={() => setPrefill(null)} />
       )}
-      {tab === 'ogrenciler' && <StudentsManager students={students} users={data.users} assignments={assignments} api={api} today={today} onAssign={goAssign} />}
+      {tab === 'ogrenciler' && <StudentsManager teacherId={user.id} students={students} users={data.users} assignments={assignments} api={api} today={today} onAssign={goAssign} />}
 
       {cell && studentMap[cell.studentId] && (
         <CellModal
@@ -1283,7 +1264,7 @@ function AssignForm({ students, today, prefill, api, onDone }) {
   );
 }
 
-function StudentsManager({ students, users, assignments, api, today, onAssign }) {
+function StudentsManager({ teacherId, students, users, assignments, api, today, onAssign }) {
   const [editing, setEditing] = useState(null); // null | 'new' | student
   const statsById = useMemo(() => {
     const m = {};
@@ -1352,20 +1333,20 @@ function StudentsManager({ students, users, assignments, api, today, onAssign })
       {api.resetDemo && (
         <div className="pt-4">
           <button
-            onClick={() => window.confirm('Bu tarayıcıdaki tüm veriler silinip örnek veriler yeniden yüklensin mi?') && api.resetDemo()}
+            onClick={() => window.confirm('Bu tarayıcıdaki tüm öğrenci ve ödev verileri silinsin mi?') && api.resetDemo()}
             className="text-sm font-bold text-muted inline-flex items-center gap-1.5 hover:text-ink"
           >
-            <RefreshCw className="w-4 h-4" /> Örnek verileri sıfırla (deneme modu)
+            <RefreshCw className="w-4 h-4" /> Verileri sıfırla (deneme modu)
           </button>
         </div>
       )}
 
-      {editing && <StudentForm student={editing === 'new' ? null : editing} users={users} api={api} onClose={() => setEditing(null)} />}
+      {editing && <StudentForm teacherId={teacherId} student={editing === 'new' ? null : editing} users={users} api={api} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function StudentForm({ student, users, api, onClose }) {
+function StudentForm({ teacherId, student, users, api, onClose }) {
   const [fullName, setFullName] = useState(student?.fullName || '');
   const [username, setUsername] = useState(student?.username || '');
   const [touched, setTouched] = useState(!!student);
@@ -1384,7 +1365,7 @@ function StudentForm({ student, users, api, onClose }) {
     if (!isValidUsername(un)) return setErr('Kullanıcı adı 2-30 karakter olmalı; sadece harf, rakam, nokta, tire ve alt çizgi.');
     if (users.some((u) => u.username === un && u.id !== student?.id)) return setErr(`"${un}" kullanıcı adı zaten kullanılıyor.`);
     const ok = await api.saveUser(
-      student ? { ...student, fullName: name, username: un } : { id: uid(), fullName: name, username: un, role: 'student', createdAt: Date.now() },
+      student ? { ...student, fullName: name, username: un } : { id: uid(), fullName: name, username: un, role: 'student', teacherId, createdAt: Date.now() },
     );
     if (ok) {
       api.notify(student ? 'Öğrenci güncellendi' : `${name} eklendi · Giriş: ${un}`);
